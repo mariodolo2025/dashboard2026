@@ -83,6 +83,11 @@ function isChinaWarehouse(wh?: string): boolean {
   return l === 'china' || l === 'china-w' || l.startsWith('china');
 }
 
+/** True when the PO goes to the US 3PL — that stock never reaches Australia. */
+function isUsa3plWarehouse(wh?: string): boolean {
+  return (wh ?? '').toLowerCase().trim() === '3plusa';
+}
+
 // ─── Types ────────────────────────────────────────────────────────────────────
 
 interface RealInboundStockDialogProps {
@@ -139,6 +144,7 @@ interface CurvePoint {
  *   that belong to the China warehouse (detected via PO warehouse field)
  *   or whose quantity matches `onProduction` (legacy heuristic).
  * - showAllPlaced → override exclusions (for Purchase Orders button).
+ * - POs to the US 3PL (3PLUSA) → never.
  */
 function isInboundShipment(
   o: RecentOrder,
@@ -146,6 +152,9 @@ function isInboundShipment(
   showAllPlaced: boolean,
 ): boolean {
   if (o.orderType !== 'purchase' || !o.deliveryDate) return false;
+  // Not even with showAllPlaced: this dialog follows Australian stock, and the
+  // 3PL's POs (status "Placed" + custom 3PL-USA) used to land here as inbound.
+  if (isUsa3plWarehouse(o.warehouse)) return false;
   const s = (o.status ?? '').toLowerCase();
 
   if (INBOUND_STATUSES.has(s)) return true;

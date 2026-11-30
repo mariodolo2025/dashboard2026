@@ -179,6 +179,7 @@ export function InventoryTable({
   ]);
   // The SKU whose On Prod. purchase orders are open in the popup, if any.
   const [prodPOsRow, setProdPOsRow] = useState<SKURow | null>(null);
+  const [tplPOsRow, setTplPOsRow] = useState<SKURow | null>(null);
 
   const parentRef = useRef<HTMLDivElement>(null);
 
@@ -430,6 +431,22 @@ export function InventoryTable({
         ),
         size: 80,
       },
+      // SOH 3PL USA (27-Nov-2026): planned apart from Australia, so shown beside
+      // the Australian stock but never added to it or to its cover.
+      {
+        accessorKey: 'sohUsa3pl',
+        header: ({ column }) => (
+          <SortHeader column={column} kpiKey="sohUsa3pl" className="justify-center">
+            3PL USA
+          </SortHeader>
+        ),
+        cell: ({ row }) => (
+          <span className="text-[13px] tabular-nums text-center block w-full text-green-700 dark:text-green-400">
+            {formatNum(row.original.sohUsa3pl)}
+          </span>
+        ),
+        size: 75,
+      },
     ];
 
     // In-transit columns (conditional)
@@ -487,6 +504,30 @@ export function InventoryTable({
             </span>
           ),
           size: 80,
+        },
+        // 3PL Transit: the US 3PL's own pipeline — never part of Pipeline.
+        {
+          accessorKey: 'tplTransit',
+          header: ({ column }) => (
+            <SortHeader column={column} kpiKey="tplTransit" className="justify-center">
+              3PL Transit
+            </SortHeader>
+          ),
+          cell: ({ row }) => row.original.tplTransit > 0 ? (
+            <button
+              type="button"
+              onClick={() => setTplPOsRow(row.original)}
+              title="See the purchase orders this quantity is on"
+              className="text-[13px] tabular-nums text-center block w-full text-lime-700 dark:text-lime-400 hover:underline underline-offset-2 font-medium"
+            >
+              {formatNum(row.original.tplTransit)}
+            </button>
+          ) : (
+            <span className="text-[13px] tabular-nums text-center block w-full text-lime-700 dark:text-lime-400">
+              {formatNum(row.original.tplTransit)}
+            </span>
+          ),
+          size: 85,
         }
       );
     }
@@ -1005,6 +1046,14 @@ export function InventoryTable({
         columnValue={prodPOsRow?.onProduction ?? 0}
         open={prodPOsRow !== null}
         onOpenChange={(o) => { if (!o) setProdPOsRow(null); }}
+      />
+      <ProductionPOsDialog
+        stage="3PL Transit"
+        sku={tplPOsRow?.sku ?? null}
+        product={tplPOsRow?.product}
+        columnValue={tplPOsRow?.tplTransit ?? 0}
+        open={tplPOsRow !== null}
+        onOpenChange={(o) => { if (!o) setTplPOsRow(null); }}
       />
     </div>
   );

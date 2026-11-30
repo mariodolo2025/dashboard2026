@@ -221,6 +221,9 @@ function nextMonthStartOf(iso: string): string {
 const WAREHOUSES = [
   { code: "MAIN", name: "Main Warehouse" },
   { code: "China", name: "China-W" },
+  // US 3PL (Mario, 27-Nov-2026). Name must equal Unleashed's WarehouseName:
+  // sales rows are stored under it and the warehouse filter matches it exactly.
+  { code: "3PLUSA", name: "3PLUSA" },
   // Uncomment as needed:
   // { code: "CONTAINER", name: "Container" },
   // { code: "DHL", name: "DHL" },
@@ -388,7 +391,7 @@ async function syncProducts(
  * Always fetches per-warehouse using warehouseCode filter to get proper breakdown.
  * The Unleashed /StockOnHand aggregate endpoint does NOT return warehouse names,
  * so we must query each warehouse individually.
- * Known warehouses: Main Warehouse (MAIN), China-W (China). */
+ * Known warehouses: Main Warehouse (MAIN), China-W (China), 3PLUSA (3PLUSA). */
 async function syncStockOnHand(
   supabase: any,
   creds: UnleashedCreds
@@ -874,11 +877,16 @@ async function syncPurchaseOrders(
     "dhl inbounds",
     "dhl-inbounds",
     "production",
+    "3pl-usa",
   ];
 
   const containerMap = new Map<string, number>();
   const dhlMap = new Map<string, number>();
   const onProdMap = new Map<string, number>();
+  // Goods on their way to the US 3PL: CustomOrderStatus 3PL-USA into 3PLUSA.
+  // A PO to 3PLUSA without that status is not counted (PO-00001422 repeats
+  // PO-00001412's 22 lines in USD — Mario, 27-Nov-2026: same goods).
+  const tplTransitMap = new Map<string, number>();
   // The PO lines behind each map, kept so the screen can say WHICH order a
   // quantity is on (Mario, 2026-10-01: "en que PO number esta esa cantidad").
   // Same stage rule as the maps, line for line, so per SKU and stage they add
@@ -927,7 +935,12 @@ async function syncPurchaseOrders(
       const qty = Math.abs(Number(line.OrderQuantity ?? 0));
       if (qty === 0) continue;
 
-      if (status === "container" || status.includes("container")) {
+      if (status === "3pl-usa") {
+        if (warehouse === "3plusa") {
+          tplTransitMap.set(sku, (tplTransitMap.get(sku) ?? 0) + qty);
+          keepLine(order, line, sku, qty, "3PL Transit");
+        }
+      } else if (status === "container" || status.includes("container")) {
         containerMap.set(sku, (containerMap.get(sku) ?? 0) + qty);
         keepLine(order, line, sku, qty, "Container");
       } else if (
@@ -949,7 +962,7 @@ async function syncPurchaseOrders(
   }
 
   console.log(
-    `PO parsed: Container ${containerMap.size} SKUs, DHL ${dhlMap.size} SKUs, Production ${onProdMap.size} SKUs`
+    `PO parsed: Container ${containerMap.size} SKUs, DHL ${dhlMap.size} SKUs, Production ${onProdMap.size} SKUs, 3PL Transit ${tplTransitMap.size} SKUs`
   );
 
   // Build SOH-style rows for in-transit data
@@ -989,6 +1002,17 @@ async function syncPurchaseOrders(
         available: qty,
       });
   }
+  for (const [sku, qty] of tplTransitMap) {
+    if (qty > 0)
+      poRows.push({
+        snapshot_date: today,
+        sku,
+        warehouse: "3PL Transit",
+        quantity: qty,
+        allocated: 0,
+        available: qty,
+      });
+  }
 
   if (poRows.length > 0) {
     // Delete today's PO-based snapshots only — and only for warehouses this
@@ -998,8 +1022,9 @@ async function syncPurchaseOrders(
       "Container": containerMap,
       "DHL": dhlMap,
       "On Production": onProdMap,
+      "3PL Transit": tplTransitMap,
     };
-    for (const wh of ["Container", "DHL", "On Production"]) {
+    for (const wh of ["Container", "DHL", "On Production", "3PL Transit"]) {
       if (mapsByWarehouse[wh].size === 0) continue;
       await supabase
         .from("aim2026_soh_snapshots")

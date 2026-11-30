@@ -476,6 +476,8 @@ Deno.serve(async (req: Request) => {
         dhl: ["dhl"],
         onProduction: ["production"],
         pesadoKorea: ["pesado korea", "korea", "pesado"],
+        usa3pl: ["3plusa"],
+        usa3plTransit: ["3pl transit"],
       };
 
       const patterns = warehousePatterns[warehouseKey];
@@ -558,6 +560,8 @@ Deno.serve(async (req: Request) => {
         const bySku = new Map<string, Record<string, { q: number; a: number; v: number }>>();
         const bucketOf = (wh: string): string | null => {
           const w = wh.toLowerCase();
+          if (w === "3plusa") return "usa3pl";
+          if (w.includes("3pl transit")) return "usa3plTransit";
           if (w.includes("container")) return "container";
           if (w.includes("dhl")) return "dhl";
           if (w.includes("production")) return "onProduction";
@@ -583,7 +587,10 @@ Deno.serve(async (req: Request) => {
           const b = buckets[warehouseKey];
           let quantity = b?.q ?? 0;
           if (warehouseKey === "china") {
-            quantity = Math.max(0, quantity - (buckets.container?.q ?? 0) - (buckets.dhl?.q ?? 0));
+            quantity = Math.max(
+              0,
+              quantity - (buckets.container?.q ?? 0) - (buckets.dhl?.q ?? 0) - (buckets.usa3plTransit?.q ?? 0)
+            );
           }
           if (quantity <= 0) continue;
           const c = costMap.get(sku);
@@ -656,14 +663,19 @@ Deno.serve(async (req: Request) => {
             const d = row.kpi_data ?? {};
             const container = num(d.container);
             const dhl = num(d.dhl);
+            const tplTransit = num(d.tplTransit);
             let quantity = 0, allocated = 0, available = 0;
             if (warehouseKey === "mainWarehouse") {
               quantity = num(d.sohMainWH); allocated = num(d.allocatedMainWH); available = num(d.availableMainWH);
             } else if (warehouseKey === "china") {
               // Net of in-transit, exactly like the snapshot: those units still
-              // sit in China SOH until AU receipt and are valued in Container/DHL.
-              quantity = Math.max(0, num(d.sohChina) - container - dhl);
+              // sit in China SOH until receipt and are valued in Container/DHL/3PL Transit.
+              quantity = Math.max(0, num(d.sohChina) - container - dhl - tplTransit);
               allocated = num(d.allocatedChina); available = num(d.availableChina);
+            } else if (warehouseKey === "usa3pl") {
+              quantity = num(d.sohUsa3pl); allocated = num(d.allocatedUsa3pl); available = num(d.availableUsa3pl);
+            } else if (warehouseKey === "usa3plTransit") {
+              quantity = tplTransit; available = tplTransit;
             } else if (warehouseKey === "container") {
               quantity = container; available = container;
             } else if (warehouseKey === "dhl") {

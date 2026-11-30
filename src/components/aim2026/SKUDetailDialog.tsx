@@ -454,6 +454,25 @@ export function SKUDetailDialog({
                 </div>
               ))}
             </div>
+            {/* The US 3PL is a separate flow, so it sits on its own line instead of
+                joining the arrows above. */}
+            {(sku.sohUsa3pl > 0 || sku.tplTransit > 0) && (
+              <div className="flex items-center gap-2 flex-wrap mt-2">
+                {[
+                  { label: '3PL Transit', value: sku.tplTransit, color: 'bg-lime-500', title: 'Open POs with status 3PL-USA on their way to the US 3PL. Still inside the China figure above until received.' },
+                  { label: '3PL USA', value: sku.sohUsa3pl, color: 'bg-green-600', title: 'Stock in the US 3PL (Unleashed warehouse 3PLUSA). Not counted in the Australian cover or Sug. Qty.' },
+                ].map((item, i) => (
+                  <div key={item.label} className="flex items-center gap-3" title={item.title}>
+                    {i > 0 && <ArrowRight size={12} className="text-muted-foreground/30" />}
+                    <div className="flex items-center gap-1.5 bg-muted/40 rounded-md px-2.5 py-1.5 border border-border/30">
+                      <div className={cn('w-2 h-2 rounded-full', item.color)} />
+                      <span className="text-[10px] text-muted-foreground">{item.label}</span>
+                      <span className="text-sm font-semibold tabular-nums">{fmt(item.value)}</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
 
           {/* ── SOH History Chart ─────────────────────────────────────── */}

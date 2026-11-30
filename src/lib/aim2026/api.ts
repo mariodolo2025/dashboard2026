@@ -593,6 +593,8 @@ export async function fetchDashboardData(): Promise<DashboardData> {
       container: d.container ?? 0,
       dhl: d.dhl ?? 0,
       onProduction: d.onProduction ?? 0,
+      sohUsa3pl: d.sohUsa3pl ?? 0,
+      tplTransit: d.tplTransit ?? 0,
       allocatedMainWH: d.allocatedMainWH ?? 0,
       availableMainWH: d.availableMainWH ?? 0,
       allocatedChina: d.allocatedChina ?? 0,
@@ -671,6 +673,8 @@ export async function fetchDashboardData(): Promise<DashboardData> {
         dhl: latestVal.dhl,
         onProduction: latestVal.onProduction,
         pesadoKorea: latestVal.pesadoKorea,
+        usa3pl: latestVal.usa3pl,
+        usa3plTransit: latestVal.usa3plTransit,
         totalInventory: latestVal.totalInventory,
       }
     : {
@@ -680,6 +684,8 @@ export async function fetchDashboardData(): Promise<DashboardData> {
         dhl: 0,
         onProduction: 0,
         pesadoKorea: 0,
+        usa3pl: 0,
+        usa3plTransit: 0,
         totalInventory: 0,
       };
 
@@ -700,6 +706,8 @@ function kpiDataToRow(sku: string, d: any): SKURow {
     container: d.container ?? 0,
     dhl: d.dhl ?? 0,
     onProduction: d.onProduction ?? 0,
+    sohUsa3pl: d.sohUsa3pl ?? 0,
+    tplTransit: d.tplTransit ?? 0,
     allocatedMainWH: d.allocatedMainWH ?? 0,
     availableMainWH: d.availableMainWH ?? 0,
     allocatedChina: d.allocatedChina ?? 0,
@@ -901,6 +909,9 @@ export async function fetchValuationHistory(
       dhl:           Number(hasRecalc ? r.dhl_recalc            : r.dhl),
       onProduction:  Number(hasRecalc ? r.on_production_recalc  : r.on_production),
       pesadoKorea:   Number(hasRecalc ? r.pesado_korea_recalc   : r.pesado_korea),
+      // ?? 0: snapshots from before 27-Nov-2026 had no 3PL bucket.
+      usa3pl:        Number((hasRecalc ? r.usa_3pl_recalc         : r.usa_3pl) ?? 0),
+      usa3plTransit: Number((hasRecalc ? r.usa_3pl_transit_recalc : r.usa_3pl_transit) ?? 0),
       totalInventory: Number(hasRecalc ? r.total_inventory_recalc : r.total_inventory),
       revalued: hasRecalc,
     }));

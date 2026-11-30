@@ -45,6 +45,11 @@ export interface SKURow {
   container: number;
   dhl: number;
   onProduction: number;
+  // US 3PL — planned apart from Australia, never in its cover or Sug. Qty.
+  /** Stock in the Unleashed warehouse 3PLUSA. */
+  sohUsa3pl: number;
+  /** Open POs with status 3PL-USA into 3PLUSA (still inside China SOH). */
+  tplTransit: number;
   // Allocation (toggle)
   allocatedMainWH: number;
   availableMainWH: number;
@@ -153,6 +158,7 @@ export const TOGGLEABLE_COLUMNS: { key: string; label: string }[] = [
   { key: 'abcClass', label: 'ABC' },
   { key: 'sohMainWH', label: 'SOH Main' },
   { key: 'sohChina', label: 'SOH China' },
+  { key: 'sohUsa3pl', label: '3PL USA' },
   { key: 'projectedDemand', label: 'Demand' },
   { key: 'openOrders', label: 'Open' },
   { key: 'reorderPoint', label: 'ROP' },
@@ -293,6 +299,10 @@ export interface StockValuationTotals {
   dhl: number;
   onProduction: number;
   pesadoKorea: number;
+  /** Stock in the US 3PL warehouse (Unleashed 3PLUSA). */
+  usa3pl: number;
+  /** POs with status 3PL-USA on their way to the 3PL. */
+  usa3plTransit: number;
   totalInventory: number;
 }
 
@@ -305,6 +315,8 @@ export interface StockValuationHistoryRecord {
   dhl: number;
   onProduction: number;
   pesadoKorea: number;
+  usa3pl: number;
+  usa3plTransit: number;
   totalInventory: number;
   /** true when this snapshot was revalued at current costs. The stored series
    *  used whatever costs were loaded on the day, so it moved with the cost
@@ -395,7 +407,7 @@ export const KPI_DESCRIPTIONS: Record<string, { title: string; description: stri
   },
   suggestedQty: {
     title: 'Suggested Qty',
-    description: 'Order quantity to bring stock up to the Target Stock Level, accounting for pipeline inventory (Container + DHL + On Production). Formula: max(0, Target − SOH − Pipeline). Blue = SOH ≤ ROP (urgent). Yellow/Amber = SOH between ROP and 1.5× ROP (approaching reorder).',
+    description: 'Order quantity to bring stock up to the Target Stock Level, accounting for China stock and pipeline inventory (Container + DHL + On Production). Formula: max(0, Target − SOH − China − Pipeline). China here excludes the units on their way to the US 3PL (3PL Transit). With the 3PLUSA warehouse filter: max(0, Target − 3PL stock − 3PL Transit). Blue = SOH ≤ ROP (urgent). Yellow/Amber = SOH between ROP and 1.5× ROP (approaching reorder).',
   },
   daysOfCover: {
     title: 'Days of Cover',
@@ -433,6 +445,14 @@ export const KPI_DESCRIPTIONS: Record<string, { title: string; description: stri
     title: 'On Production',
     description: 'Units currently being manufactured in China. Not yet shipped.',
   },
+  sohUsa3pl: {
+    title: '3PL USA',
+    description: 'Stock on Hand in the US 3PL (Unleashed warehouse 3PLUSA), latest sync. Planned apart from Australia: not counted in the Australian cover, Pipeline or Sug. Qty. Use the 3PLUSA warehouse filter to plan it against US sales.',
+  },
+  tplTransit: {
+    title: '3PL Transit',
+    description: 'Units on open purchase orders with status 3PL-USA into 3PLUSA: on their way to the US 3PL. They are still inside SOH China until received, so China is valued net of them. Click a number to see the PO numbers.',
+  },
   allocatedMainWH: {
     title: 'Allocated (All Warehouses)',
     description: 'Total units reserved for pending sales orders across ALL warehouses (Main WH, China, Korea, etc.).',
@@ -451,7 +471,7 @@ export const KPI_DESCRIPTIONS: Record<string, { title: string; description: stri
   },
   pipeline: {
     title: 'Pipeline',
-    description: 'Total in-transit / on-order stock that will arrive: Container + DHL + On Production. Subtracted from the order quantity to avoid over-ordering.',
+    description: 'Total in-transit / on-order stock that will arrive: Container + DHL + On Production. Subtracted from the order quantity to avoid over-ordering. With the 3PLUSA warehouse filter it is 3PL Transit only.',
   },
   safetyStock: {
     title: 'Safety Stock',

@@ -1193,13 +1193,13 @@ function GenerateSOHCsvSection() {
     <Section
       title="Test: Generate SOH CSV"
       icon={FlaskConical}
-      description="Stock On Hand from Unleashed API (Main Warehouse + China-W)"
+      description="Stock On Hand from Unleashed API (Main Warehouse + China-W + 3PLUSA)"
       defaultOpen={false}
     >
       <div className="space-y-3">
         <div className="bg-muted/30 rounded-md px-3 py-2">
           <p className="text-[10px] text-muted-foreground leading-relaxed">
-            Fetches Stock On Hand from Unleashed for <strong>Main Warehouse</strong> and <strong>China-W</strong>,
+            Fetches Stock On Hand from Unleashed for <strong>Main Warehouse</strong>, <strong>China-W</strong> and <strong>3PLUSA</strong>,
             uploads to <strong>SOHList.csv</strong> in Storage, and auto-downloads the <strong>delta CSV</strong>.
           </p>
         </div>

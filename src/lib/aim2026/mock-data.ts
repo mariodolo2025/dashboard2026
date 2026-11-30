@@ -70,6 +70,8 @@ export function generateMockSKURows(): SKURow[] {
       container,
       dhl,
       onProduction,
+      sohUsa3pl: 0,
+      tplTransit: 0,
       allocatedMainWH: allocatedMainWHVal,
       availableMainWH: availableMainWHVal,
       allocatedChina: allocatedChinaVal,
@@ -136,6 +138,8 @@ export function generateMockValuation(): StockValuationTotals {
     dhl: 5200,
     onProduction: 22100,
     pesadoKorea: 4750,
+    usa3pl: 0,
+    usa3plTransit: 0,
     totalInventory: 218450,
   };
 }
@@ -150,6 +154,8 @@ export function generateMockValuationHistory(): StockValuationHistoryRecord[] {
     dhl: 3000 + Math.random() * 5000,
     onProduction: 18000 + Math.random() * 8000,
     pesadoKorea: 3000 + Math.random() * 4000,
+    usa3pl: 0,
+    usa3plTransit: 0,
     totalInventory: 200000 + Math.random() * 40000,
   }));
 }

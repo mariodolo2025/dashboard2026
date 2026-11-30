@@ -27,16 +27,38 @@ interface POLine {
   synced_at: string;
 }
 
+// The same popup serves the 3PL Transit column (27-Nov-2026): same table,
+// same sync, a different stage.
+type Stage = 'On Production' | '3PL Transit';
+const COPY: Record<Stage, { title: string; intro: string; column: string; empty: string; stageTip: string }> = {
+  'On Production': {
+    title: 'On production',
+    intro: 'Open purchase orders in the PRODUCTION stage that make up the On Prod. figure, from Unleashed.',
+    column: 'On Prod.',
+    empty: 'No open purchase order in production for this SKU at the last sync.',
+    stageTip: 'Operational stage in Unleashed (Custom Order Status). Blank custom status counts as production when the PO goes to the China warehouse.',
+  },
+  '3PL Transit': {
+    title: 'On the way to the US 3PL',
+    intro: 'Open purchase orders with status 3PL-USA into the 3PLUSA warehouse that make up the 3PL Transit figure, from Unleashed.',
+    column: '3PL Transit',
+    empty: 'No open purchase order on its way to the US 3PL for this SKU at the last sync.',
+    stageTip: 'Operational stage in Unleashed (Custom Order Status). Only 3PL-USA into 3PLUSA is counted.',
+  },
+};
+
 const day = (s: string | null) => (s ? format(parseISO(s), 'd MMM yyyy') : '—');
 const n0 = (v: number) => v.toLocaleString('en-AU', { maximumFractionDigits: 0 });
 
 export function ProductionPOsDialog({
-  sku, product, columnValue, open, onOpenChange,
+  sku, product, columnValue, open, onOpenChange, stage = 'On Production',
 }: {
   sku: string | null;
   product?: string;
-  /** The On Prod. figure shown in the table, to check the lines against. */
+  /** The column figure shown in the table, to check the lines against. */
   columnValue: number;
+  /** Which column was clicked; aim2026_inbound_po_lines.stage. */
+  stage?: Stage;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
@@ -51,7 +73,7 @@ export function ProductionPOsDialog({
       .from('aim2026_inbound_po_lines')
       .select('order_number, supplier, custom_status, order_status, warehouse, order_date, delivery_date, quantity, received_quantity, comments, synced_at')
       .eq('sku', sku)
-      .eq('stage', 'On Production')
+      .eq('stage', stage)
       .order('delivery_date', { ascending: true, nullsFirst: false })
       .then(({ data, error: err }) => {
         if (cancelled) return;
@@ -59,8 +81,9 @@ export function ProductionPOsDialog({
         else setLines((data ?? []).map((r: any) => ({ ...r, quantity: Number(r.quantity), received_quantity: r.received_quantity == null ? null : Number(r.received_quantity) })));
       });
     return () => { cancelled = true; };
-  }, [open, sku]);
+  }, [open, sku, stage]);
 
+  const copy = COPY[stage];
   const total = (lines ?? []).reduce((s, l) => s + l.quantity, 0);
   const syncedAt = lines && lines.length > 0 ? lines[0].synced_at : null;
   const th = 'px-3 py-2 text-left text-[13px] font-medium text-muted-foreground cursor-help';
@@ -70,9 +93,9 @@ export function ProductionPOsDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-3xl">
         <DialogHeader>
-          <DialogTitle>On production — {sku}</DialogTitle>
+          <DialogTitle>{copy.title} — {sku}</DialogTitle>
           <DialogDescription>
-            {product ? `${product}. ` : ''}Open purchase orders in the PRODUCTION stage that make up the On Prod. figure, from Unleashed.
+            {product ? `${product}. ` : ''}{copy.intro}
           </DialogDescription>
         </DialogHeader>
 
@@ -84,7 +107,7 @@ export function ProductionPOsDialog({
         )}
         {!error && lines !== null && lines.length === 0 && (
           <p className="py-4 text-sm text-muted-foreground">
-            No open purchase order in production for this SKU at the last sync. If the column still shows a quantity, it
+            {copy.empty} If the column still shows a quantity, it
             comes from an earlier KPI refresh and will clear on the next one.
           </p>
         )}
@@ -97,8 +120,8 @@ export function ProductionPOsDialog({
                   <th className={th} title="Supplier on the purchase order.">Supplier</th>
                   <th className={th} title="Order date of the purchase order.">Ordered</th>
                   <th className={th} title="Expected delivery date: the line's date if it has one, otherwise the order's.">Expected</th>
-                  <th className={th} title="Operational stage in Unleashed (Custom Order Status). Blank custom status counts as production when the PO goes to the China warehouse.">Stage</th>
-                  <th className={`${th} text-right`} title="Ordered quantity on this line. This is what the On Prod. column adds up.">Qty</th>
+                  <th className={th} title={copy.stageTip}>Stage</th>
+                  <th className={`${th} text-right`} title={`Ordered quantity on this line. This is what the ${copy.column} column adds up.`}>Qty</th>
                   <th className={`${th} text-right`} title="Quantity already receipted on this line in Unleashed. Shown for context; the column does not subtract it.">Received</th>
                 </tr>
               </thead>

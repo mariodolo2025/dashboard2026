@@ -1,7 +1,7 @@
 // =============================================================================
 // AIM 2026 — Fetch Stock On Hand from Unleashed API
 //
-// Fetches StockOnHand for Main Warehouse and China-W only.
+// Fetches StockOnHand for Main Warehouse, China-W and 3PLUSA only.
 // Returns CSV lines in SOHList format for frontend merge/upload.
 // =============================================================================
 
@@ -13,6 +13,8 @@ const FUNCTION_VERSION = "v1-2026-02-23";
 const WAREHOUSES = [
   { code: "MAIN", name: "Main Warehouse" },
   { code: "China", name: "China-W" },
+  // US 3PL (27-Nov-2026) — same list as aim2026-sync-unleashed.
+  { code: "3PLUSA", name: "3PLUSA" },
 ];
 
 const corsHeaders = {

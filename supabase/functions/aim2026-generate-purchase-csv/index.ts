@@ -183,6 +183,7 @@ const ALLOWED_CUSTOM_STATUSES = new Set([
   "dhl inbounds",
   "dhl",
   "production",
+  "3pl-usa",
 ]);
 
 function isAllowedStatus(order: any): boolean {
@@ -261,6 +262,7 @@ Deno.serve(async (req: Request) => {
       `customOrderStatus=${encodeURIComponent("CONTAINER")}`,
       `customOrderStatus=${encodeURIComponent("DHL-INBOUNDS")}`,
       `customOrderStatus=${encodeURIComponent("PRODUCTION")}`,
+      `customOrderStatus=${encodeURIComponent("3PL-USA")}`,
     ];
 
     let allOrders: any[] = [];
@@ -341,7 +343,9 @@ Deno.serve(async (req: Request) => {
     const dateFromMs = new Date(dateFrom).getTime();
     const dateToMs = new Date(dateTo + "T23:59:59Z").getTime();
 
-    const validWarehouses = ["china-w", "main warehouse"];
+    // 3plusa: the US 3PL (27-Nov-2026). Its "Placed" POs without the 3PL-USA
+    // status reach the CSV too, but aim2026-csv-load only counts 3PL-USA.
+    const validWarehouses = ["china-w", "main warehouse", "3plusa"];
 
     interface CSVRow {
       orderNo: string;

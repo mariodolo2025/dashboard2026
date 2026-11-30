@@ -33,6 +33,8 @@ const LOCATION_COLORS: Record<string, string> = {
   dhl: '#f97316',
   onProduction: '#a855f7',
   pesadoKorea: '#ec4899',
+  usa3pl: '#16a34a',
+  usa3plTransit: '#84cc16',
 };
 
 const LOCATION_LABELS: Record<string, string> = {
@@ -42,6 +44,8 @@ const LOCATION_LABELS: Record<string, string> = {
   dhl: 'DHL (Express)',
   onProduction: 'On Production',
   pesadoKorea: 'Pesado Korea',
+  usa3pl: '3PL USA',
+  usa3plTransit: '3PL Transit',
 };
 
 // ─── Helpers ───────────────────────────────────────────────────────────────

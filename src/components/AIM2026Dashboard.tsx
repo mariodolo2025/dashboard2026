@@ -399,16 +399,21 @@ export default function AIM2026Dashboard({ dateRange, setDateRange }: AIM2026Das
     // Every warehouse at the Default Purchase Price — what was paid in China.
     // Freight, duty and insurance are reported as their own cost categories and
     // are deliberately not in the stock value. See aim2026_recalc_valuation_history.
-    let mainWH = 0, china = 0, container = 0, dhl = 0, onProduction = 0;
+    let mainWH = 0, china = 0, container = 0, dhl = 0, onProduction = 0, usa3pl = 0, tplTransit = 0;
     for (const r of filteredData) {
-      mainWH += r.sohMainWH * (r.productCostChina || 0);
-      china += r.sohChina * (r.productCostChina || 0);
-      container += r.container * (r.productCostChina || 0);
-      dhl += r.dhl * (r.productCostChina || 0);
-      onProduction += r.onProduction * (r.productCostChina || 0);
+      const cost = r.productCostChina || 0;
+      mainWH += r.sohMainWH * cost;
+      // Net of what is in transit, like the Stock Valuation panel: those units
+      // still sit in China SOH until received and are valued in their own bucket.
+      china += Math.max(0, r.sohChina - r.container - r.dhl - r.tplTransit) * cost;
+      container += r.container * cost;
+      dhl += r.dhl * cost;
+      onProduction += r.onProduction * cost;
+      usa3pl += r.sohUsa3pl * cost;
+      tplTransit += r.tplTransit * cost;
     }
-    const total = mainWH + china + container + dhl + onProduction;
-    return { mainWH, china, container, dhl, onProduction, total };
+    const total = mainWH + china + container + dhl + onProduction + usa3pl + tplTransit;
+    return { mainWH, china, container, dhl, onProduction, usa3pl, tplTransit, total };
   }, [filteredData]);
 
   // KPIs computed from filtered selection when filters are active
@@ -1255,13 +1260,15 @@ export default function AIM2026Dashboard({ dateRange, setDateRange }: AIM2026Das
                 </div>
                 <div className="flex items-center gap-3 flex-wrap flex-1">
                   {[
-                    { label: 'Main WH', value: filteredValuation.mainWH, color: 'text-blue-600 dark:text-blue-400' },
-                    { label: 'China', value: filteredValuation.china, color: 'text-purple-600 dark:text-purple-400' },
-                    { label: 'Container', value: filteredValuation.container, color: 'text-cyan-600 dark:text-cyan-400' },
-                    { label: 'DHL', value: filteredValuation.dhl, color: 'text-orange-600 dark:text-orange-400' },
-                    { label: 'Production', value: filteredValuation.onProduction, color: 'text-violet-600 dark:text-violet-400' },
+                    { label: 'Main WH', value: filteredValuation.mainWH, title: 'Main Warehouse (Australia) stock. Default Purchase Price (AUD) × units of the products in the table. Source: AIM KPI cache (latest stock snapshot).', color: 'text-blue-600 dark:text-blue-400' },
+                    { label: 'China', value: filteredValuation.china, title: 'China-W stock net of Container, DHL and 3PL Transit (those units stay in China SOH until received). Default Purchase Price (AUD) × units of the products in the table. Source: AIM KPI cache (latest stock snapshot).', color: 'text-purple-600 dark:text-purple-400' },
+                    { label: 'Container', value: filteredValuation.container, title: 'Open POs with status CONTAINER (sea, to Australia). Default Purchase Price (AUD) × units of the products in the table. Source: AIM KPI cache (latest stock snapshot).', color: 'text-cyan-600 dark:text-cyan-400' },
+                    { label: 'DHL', value: filteredValuation.dhl, title: 'Open POs with status DHL-INBOUNDS (air, to Australia). Default Purchase Price (AUD) × units of the products in the table. Source: AIM KPI cache (latest stock snapshot).', color: 'text-orange-600 dark:text-orange-400' },
+                    { label: 'Production', value: filteredValuation.onProduction, title: 'Open production POs at China-W. Default Purchase Price (AUD) × units of the products in the table. Source: AIM KPI cache (latest stock snapshot).', color: 'text-violet-600 dark:text-violet-400' },
+                    { label: '3PL USA', value: filteredValuation.usa3pl, title: 'Stock in the US 3PL (Unleashed warehouse 3PLUSA). Not counted in the Australian cover or Sug. Qty. Default Purchase Price (AUD) × units of the products in the table. Source: AIM KPI cache (latest stock snapshot).', color: 'text-green-600 dark:text-green-400' },
+                    { label: '3PL Transit', value: filteredValuation.tplTransit, title: 'Open POs with status 3PL-USA on their way to the US 3PL. Not counted in the Australian cover or Sug. Qty. Default Purchase Price (AUD) × units of the products in the table. Source: AIM KPI cache (latest stock snapshot).', color: 'text-lime-600 dark:text-lime-400' },
                   ].map((loc) => (
-                    <div key={loc.label} className="flex items-center gap-1">
+                    <div key={loc.label} className="flex items-center gap-1" title={loc.title}>
                       <span className="text-[10px] text-muted-foreground/70">{loc.label}</span>
                       <span className={`text-xs font-semibold tabular-nums ${loc.color}`}>
                         ${loc.value >= 1000 ? `${(loc.value / 1000).toFixed(1)}K` : loc.value.toFixed(0)}
@@ -1441,13 +1448,15 @@ export default function AIM2026Dashboard({ dateRange, setDateRange }: AIM2026Das
                     </div>
                     <div className="flex items-center gap-3 flex-wrap flex-1">
                       {[
-                        { label: 'Main WH', value: filteredValuation.mainWH, color: 'text-blue-600 dark:text-blue-400' },
-                        { label: 'China', value: filteredValuation.china, color: 'text-purple-600 dark:text-purple-400' },
-                        { label: 'Container', value: filteredValuation.container, color: 'text-cyan-600 dark:text-cyan-400' },
-                        { label: 'DHL', value: filteredValuation.dhl, color: 'text-orange-600 dark:text-orange-400' },
-                        { label: 'Production', value: filteredValuation.onProduction, color: 'text-violet-600 dark:text-violet-400' },
+                        { label: 'Main WH', value: filteredValuation.mainWH, title: 'Main Warehouse (Australia) stock. Default Purchase Price (AUD) × units of the products in the table. Source: AIM KPI cache (latest stock snapshot).', color: 'text-blue-600 dark:text-blue-400' },
+                        { label: 'China', value: filteredValuation.china, title: 'China-W stock net of Container, DHL and 3PL Transit (those units stay in China SOH until received). Default Purchase Price (AUD) × units of the products in the table. Source: AIM KPI cache (latest stock snapshot).', color: 'text-purple-600 dark:text-purple-400' },
+                        { label: 'Container', value: filteredValuation.container, title: 'Open POs with status CONTAINER (sea, to Australia). Default Purchase Price (AUD) × units of the products in the table. Source: AIM KPI cache (latest stock snapshot).', color: 'text-cyan-600 dark:text-cyan-400' },
+                        { label: 'DHL', value: filteredValuation.dhl, title: 'Open POs with status DHL-INBOUNDS (air, to Australia). Default Purchase Price (AUD) × units of the products in the table. Source: AIM KPI cache (latest stock snapshot).', color: 'text-orange-600 dark:text-orange-400' },
+                        { label: 'Production', value: filteredValuation.onProduction, title: 'Open production POs at China-W. Default Purchase Price (AUD) × units of the products in the table. Source: AIM KPI cache (latest stock snapshot).', color: 'text-violet-600 dark:text-violet-400' },
+                        { label: '3PL USA', value: filteredValuation.usa3pl, title: 'Stock in the US 3PL (Unleashed warehouse 3PLUSA). Not counted in the Australian cover or Sug. Qty. Default Purchase Price (AUD) × units of the products in the table. Source: AIM KPI cache (latest stock snapshot).', color: 'text-green-600 dark:text-green-400' },
+                        { label: '3PL Transit', value: filteredValuation.tplTransit, title: 'Open POs with status 3PL-USA on their way to the US 3PL. Not counted in the Australian cover or Sug. Qty. Default Purchase Price (AUD) × units of the products in the table. Source: AIM KPI cache (latest stock snapshot).', color: 'text-lime-600 dark:text-lime-400' },
                       ].map((loc) => (
-                        <div key={loc.label} className="flex items-center gap-1">
+                        <div key={loc.label} className="flex items-center gap-1" title={loc.title}>
                           <span className="text-[10px] text-muted-foreground/70">{loc.label}</span>
                           <span className={`text-xs font-semibold tabular-nums ${loc.color}`}>
                             ${loc.value >= 1000 ? `${(loc.value / 1000).toFixed(1)}K` : loc.value.toFixed(0)}

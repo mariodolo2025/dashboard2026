@@ -14,6 +14,11 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 
 const VERSION = "v3.0-20260213-fresh";
 
+// The US 3PL is planned apart from Australia (Mario, 27-Nov-2026): its stock,
+// its in-transit POs and its sales stay out of the Australian cover and
+// suggested quantity, and are measured on their own under the 3PLUSA filter.
+const US_3PL_WAREHOUSE = "3PLUSA";
+
 // ─── CORS ──────────────────────────────────────────────────────────────────
 
 const corsHeaders = {
@@ -200,38 +205,47 @@ async function loadDemandHistory(
   endDate?: string,
   warehouse?: string | null
 ): Promise<Map<string, DemandMonth[]>> {
-  const allData: any[] = [];
-  const pageSize = 1000;
-  let offset = 0;
-  let hasMore = true;
   // 'All' is the roll-up row; any other value is a real warehouse, and the
   // per-warehouse rows carry that warehouse's sales and component usage.
   const whFilter = warehouse && warehouse !== "All" ? warehouse : "All";
 
-  while (hasMore) {
-    let query = supabase
-      .from("aim2026_demand_history")
-      .select("*")
-      .eq("warehouse", whFilter)
-      .order("period_date", { ascending: true });
+  const fetchRows = async (wh: string): Promise<any[]> => {
+    const rows: any[] = [];
+    const pageSize = 1000;
+    let offset = 0;
+    let hasMore = true;
 
-    // Apply date range filter if provided
-    if (startDate) query = query.gte("period_date", startDate);
-    if (endDate) query = query.lte("period_date", endDate);
+    while (hasMore) {
+      let query = supabase
+        .from("aim2026_demand_history")
+        .select("*")
+        .eq("warehouse", wh)
+        .order("period_date", { ascending: true });
 
-    query = query.range(offset, offset + pageSize - 1);
+      // Apply date range filter if provided
+      if (startDate) query = query.gte("period_date", startDate);
+      if (endDate) query = query.lte("period_date", endDate);
 
-    const { data, error } = await query;
+      query = query.range(offset, offset + pageSize - 1);
 
-    if (error) throw new Error(`Failed to load demand: ${error.message}`);
-    allData.push(...(data ?? []));
+      const { data, error } = await query;
 
-    if ((data?.length ?? 0) < pageSize) {
-      hasMore = false;
-    } else {
-      offset += pageSize;
+      if (error) throw new Error(`Failed to load demand: ${error.message}`);
+      rows.push(...(data ?? []));
+
+      if ((data?.length ?? 0) < pageSize) {
+        hasMore = false;
+      } else {
+        offset += pageSize;
+      }
     }
-  }
+    return rows;
+  };
+
+  const allData = await fetchRows(whFilter);
+  // The 'All' roll-up is the sum of the per-warehouse rows, so taking the US
+  // 3PL's rows away from it is exact.
+  const usRows = whFilter === "All" ? await fetchRows(US_3PL_WAREHOUSE) : [];
 
   console.log(`[${VERSION}] Loaded ${allData.length} demand history rows${startDate ? ` (filtered: ${startDate} to ${endDate})` : ""}`);
 
@@ -252,6 +266,13 @@ async function loadDemandHistory(
       parked: 0,
     });
     map.set(row.sku, list);
+  }
+  for (const row of usRows) {
+    const m = map.get(row.sku)?.find((x) => x.periodDate === row.period_date);
+    if (!m) continue;
+    m.quantity -= Number(row.quantity_sold);
+    m.revenue -= Number(row.revenue);
+    m.componentUsage -= Number(row.component_usage ?? 0);
   }
   return map;
 }
@@ -304,6 +325,7 @@ async function loadCompletedDemandFromDetail(
     if (startDate) query = query.gte("period_date", startDate);
     if (endDate) query = query.lte("period_date", endDate);
     if (warehouse && warehouse !== "All") query = query.eq("warehouse", warehouse);
+    else query = query.neq("warehouse", US_3PL_WAREHOUSE);
 
     const { data, error } = await query;
     if (error) throw new Error(`Failed to load completed demand detail: ${error.message}`);
@@ -373,6 +395,7 @@ async function loadDemandDetailSummary(
     if (startDate) query = query.gte("period_date", startDate);
     if (endDate) query = query.lte("period_date", endDate);
     if (warehouse && warehouse !== "All") query = query.eq("warehouse", warehouse);
+    else query = query.neq("warehouse", US_3PL_WAREHOUSE);
 
     const { data, error } = await query;
     if (error) throw new Error(`Failed to load demand detail: ${error.message}`);
@@ -436,7 +459,8 @@ async function loadDemandDetailSummary(
 async function loadDailyDemandSummary(
   supabase: any,
   rangeFrom: string,
-  rangeTo: string
+  rangeTo: string,
+  warehouse: string | null
 ): Promise<Map<string, number>> {
   const allData: any[] = [];
   const pageSize = 1000;
@@ -444,12 +468,16 @@ async function loadDailyDemandSummary(
   let hasMore = true;
 
   while (hasMore) {
-    const { data, error } = await supabase
+    let query = supabase
       .from("aim2026_demand_detail")
       .select("sku, status, quantity, type")
       .gte("order_date", rangeFrom)
       .lte("order_date", rangeTo)
       .range(offset, offset + pageSize - 1);
+    // Only the unfiltered (Australian) view drops the US 3PL; with a warehouse
+    // filter this path keeps its old whole-company behaviour.
+    if (!warehouse) query = query.neq("warehouse", US_3PL_WAREHOUSE);
+    const { data, error } = await query;
 
     if (error) throw new Error(`Failed to load daily demand: ${error.message}`);
     allData.push(...(data ?? []));
@@ -826,7 +854,7 @@ Deno.serve(async (req: Request) => {
 
     // Load daily demand if needed (for short date ranges < 30 days)
     const dailyDemandMap = useDailyMode && rangeFrom && rangeTo
-      ? await loadDailyDemandSummary(supabase, rangeFrom, rangeTo)
+      ? await loadDailyDemandSummary(supabase, rangeFrom, rangeTo, warehouseFilter)
       : new Map<string, number>();
 
     // ── Build assembly B2C fraction map ─────────────────────────
@@ -865,6 +893,8 @@ Deno.serve(async (req: Request) => {
     let totalValuationDHL = 0;
     let totalValuationOnProd = 0;
     let totalValuationKorea = 0;
+    let totalValuationUsa3pl = 0;
+    let totalValuationTplTransit = 0;
 
     const allSKUs = new Set([...skuParams.keys(), ...sohMap.keys()]);
     let debugSku = "PSD-HD-54"; // Log one SKU for verification
@@ -926,6 +956,8 @@ Deno.serve(async (req: Request) => {
       const dhlWH = findWarehouseValue(soh, ["dhl"]);
       const onProdWH = findWarehouseValue(soh, ["production"]);
       const koreaWH = findWarehouseValue(soh, ["pesado korea", "korea", "pesado"]);
+      const usa3plWH = findWarehouseValue(soh, ["3plusa"]);
+      const tplTransitWH = findWarehouseValue(soh, ["3pl transit"]);
 
       if (mainWH.quantity === 0 && soh[""] !== undefined) {
         mainWH.quantity = soh[""].quantity;
@@ -965,22 +997,32 @@ Deno.serve(async (req: Request) => {
       // Target Stock Level = ROP + (Avg Daily Demand × Lead Time)
       const targetStockLevel = Math.round(reorderPoint + avgDailyDemand * leadTimeDays);
 
+      // The US 3PL is its own plan: its pipeline is only what is on the way to
+      // it, and China stock is not counted as available to it.
+      const isUsScope = warehouseFilter?.toLowerCase() === US_3PL_WAREHOUSE.toLowerCase();
+
       // Pipeline = in-transit / on-order stock
-      const pipeline = containerWH.quantity + dhlWH.quantity + onProdWH.quantity;
+      const pipeline = isUsScope
+        ? tplTransitWH.quantity
+        : containerWH.quantity + dhlWH.quantity + onProdWH.quantity;
+
+      // Goods bound for the 3PL stay in China-W until the US receives them
+      // (same as Container), so they are not China stock Australia can count on.
+      const chinaAvailable = isUsScope ? 0 : Math.max(0, chinaWH.quantity - tplTransitWH.quantity);
 
       // Total allocated across ALL warehouses
       const allocatedTotal = Object.values(soh).reduce((sum, wh) => sum + wh.allocated, 0);
 
       // Suggested Qty — triggers on the scoped warehouse, discounting China stock
-      // from the quantity to order. Without a warehouse filter scopeWH is Main WH,
-      // so this is the unchanged behaviour.
+      // from the quantity to order. Without a warehouse filter scopeWH is Main WH;
+      // the only change since 27-Nov-2026 is that China leaves out 3PL Transit.
       const suggestedQty = scopeWH.quantity <= reorderPoint
-        ? Math.max(0, targetStockLevel - scopeWH.quantity - chinaWH.quantity - pipeline)
+        ? Math.max(0, targetStockLevel - scopeWH.quantity - chinaAvailable - pipeline)
         : 0;
 
       // Soft suggestion: SOH is above ROP but within a warning zone (≤ ROP × 1.5)
       const softSuggestedQty = (suggestedQty === 0 && reorderPoint > 0 && scopeWH.quantity <= reorderPoint * 1.5)
-        ? Math.max(0, targetStockLevel - scopeWH.quantity - chinaWH.quantity - pipeline)
+        ? Math.max(0, targetStockLevel - scopeWH.quantity - chinaAvailable - pipeline)
         : 0;
 
       // null = not measurable (no demand in the window), never a sentinel number.
@@ -1070,6 +1112,10 @@ Deno.serve(async (req: Request) => {
           availableMainWH: mainWH.available,
           allocatedChina: chinaWH.allocated,
           availableChina: chinaWH.available,
+          sohUsa3pl: usa3plWH.quantity,
+          allocatedUsa3pl: usa3plWH.allocated,
+          availableUsa3pl: usa3plWH.available,
+          tplTransit: tplTransitWH.quantity,
           allocatedTotal,
           openOrders,
           projectedDemand: useDailyMode
@@ -1141,7 +1187,11 @@ Deno.serve(async (req: Request) => {
       // them again, double-counting total inventory. Net them out of China so
       // each physical unit is valued once. Capped at 0 (never negative) for the
       // edge case where a shipment's units aren't reflected in China SOH.
-      const netChinaQty = Math.max(0, chinaWH.quantity - containerWH.quantity - dhlWH.quantity);
+      // Shipments to the US 3PL work the same way (Mario, 27-Nov-2026).
+      const netChinaQty = Math.max(
+        0,
+        chinaWH.quantity - containerWH.quantity - dhlWH.quantity - tplTransitWH.quantity
+      );
 
       // Every warehouse valued at the Default Purchase Price — what was paid in
       // China. China and On Production were already on this basis; Main,
@@ -1154,6 +1204,8 @@ Deno.serve(async (req: Request) => {
       totalValuationDHL += dhlWH.quantity * params.productCostChina;
       totalValuationOnProd += onProdWH.quantity * params.productCostChina;
       totalValuationKorea += koreaWH.quantity * params.productCostChina;
+      totalValuationUsa3pl += usa3plWH.quantity * params.productCostChina;
+      totalValuationTplTransit += tplTransitWH.quantity * params.productCostChina;
     }
 
     // ── For date range queries: return data directly without persisting ──
@@ -1202,14 +1254,16 @@ Deno.serve(async (req: Request) => {
       totalValuationContainer +
       totalValuationDHL +
       totalValuationOnProd +
-      totalValuationKorea;
+      totalValuationKorea +
+      totalValuationUsa3pl +
+      totalValuationTplTransit;
 
     await supabase
       .from("aim2026_stock_valuation_history")
       .delete()
       .eq("snapshot_date", today);
 
-    await supabase.from("aim2026_stock_valuation_history").insert({
+    const { error: valErr } = await supabase.from("aim2026_stock_valuation_history").insert({
       snapshot_date: today,
       main_warehouse: Math.round(totalValuationMainWH),
       china: Math.round(totalValuationChina),
@@ -1217,8 +1271,13 @@ Deno.serve(async (req: Request) => {
       dhl: Math.round(totalValuationDHL),
       on_production: Math.round(totalValuationOnProd),
       pesado_korea: Math.round(totalValuationKorea),
+      usa_3pl: Math.round(totalValuationUsa3pl),
+      usa_3pl_transit: Math.round(totalValuationTplTransit),
       total_inventory: Math.round(totalInventory),
     });
+    // The day's row was just deleted, so a failed insert leaves the day without
+    // a valuation: say so instead of answering success.
+    if (valErr) throw new Error(`aim2026_stock_valuation_history insert: ${valErr.message}`);
 
     const durationMs = Date.now() - startTime;
 
@@ -1236,6 +1295,8 @@ Deno.serve(async (req: Request) => {
         dhl: Math.round(totalValuationDHL),
         onProduction: Math.round(totalValuationOnProd),
         pesadoKorea: Math.round(totalValuationKorea),
+        usa3pl: Math.round(totalValuationUsa3pl),
+        usa3plTransit: Math.round(totalValuationTplTransit),
         totalInventory: Math.round(totalInventory),
       },
       durationMs,

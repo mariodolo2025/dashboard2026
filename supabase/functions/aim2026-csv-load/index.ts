@@ -981,6 +981,7 @@ async function loadLeadTimesFromCSV(
 //   "dhl" / "dhl inbounds"  → DHL (express courier)
 //   "production" + China-W  → On Production
 //   "placed" + China-W      → On Production (placed orders to China factory)
+//   "3pl-usa" + 3PLUSA      → 3PL Transit (on the way to the US 3PL)
 
 async function loadPurchaseOrdersFromCSV(
   supabase: any,
@@ -996,6 +997,7 @@ async function loadPurchaseOrdersFromCSV(
   const containerMap = new Map<string, number>();
   const dhlMap = new Map<string, number>();
   const onProdMap = new Map<string, number>();
+  const tplTransitMap = new Map<string, number>();
 
   for (const row of dataRows) {
     const sku = String(row[headerMap["Product Code"]] ?? "").trim();
@@ -1019,7 +1021,9 @@ async function loadPurchaseOrdersFromCSV(
     if (qty === 0) continue;
 
     // Map status to in-transit category
-    if (status === "container" || status.includes("container")) {
+    if (status === "3pl-usa") {
+      if (warehouse === "3plusa") tplTransitMap.set(sku, (tplTransitMap.get(sku) ?? 0) + qty);
+    } else if (status === "container" || status.includes("container")) {
       containerMap.set(sku, (containerMap.get(sku) ?? 0) + qty);
     } else if (
       status === "dhl" ||
@@ -1037,7 +1041,7 @@ async function loadPurchaseOrdersFromCSV(
   }
 
   console.log(
-    `Purchase Orders: Container ${containerMap.size} SKUs, DHL ${dhlMap.size} SKUs, Production ${onProdMap.size} SKUs`
+    `Purchase Orders: Container ${containerMap.size} SKUs, DHL ${dhlMap.size} SKUs, Production ${onProdMap.size} SKUs, 3PL Transit ${tplTransitMap.size} SKUs`
   );
 
   // Build SOH-style rows for in-transit data
@@ -1077,11 +1081,26 @@ async function loadPurchaseOrdersFromCSV(
         available: qty,
       });
   }
+  for (const [sku, qty] of tplTransitMap) {
+    if (qty > 0)
+      poRows.push({
+        snapshot_date: today,
+        sku,
+        warehouse: "3PL Transit",
+        quantity: qty,
+        allocated: 0,
+        available: qty,
+      });
+  }
 
   if (poRows.length === 0) return 0;
 
-  // Delete today's PO-based snapshots (only these warehouse names)
-  for (const wh of ["Container", "DHL", "On Production"]) {
+  // Delete today's PO-based snapshots (only these warehouse names). 3PL Transit
+  // only when this CSV carried some: the CSV's date window can leave recent POs
+  // out, and an empty map must not erase what the API sync wrote today.
+  const replace = ["Container", "DHL", "On Production"];
+  if (tplTransitMap.size > 0) replace.push("3PL Transit");
+  for (const wh of replace) {
     await supabase
       .from("aim2026_soh_snapshots")
       .delete()

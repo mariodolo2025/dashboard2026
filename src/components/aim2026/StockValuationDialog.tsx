@@ -37,11 +37,13 @@ interface StockValuationDialogProps {
 
 const LOCATIONS = [
   { key: 'mainWarehouse', label: 'Main Warehouse', color: '#3b82f6', desc: 'Physical stock in the main warehouse in Australia. Valued at the Default Purchase Price (AUD) — what was paid the supplier in China, with no freight, duty or insurance in it.' },
-  { key: 'china', label: 'China WH (net)', color: '#8b5cf6', desc: 'Stock physically in the China warehouse, at the Default Purchase Price (AUD). Net of units already in transit (Container/DHL): those ship from China but stay in the China SOH until AU receipt, so they are subtracted here to avoid double-counting.' },
+  { key: 'china', label: 'China WH (net)', color: '#8b5cf6', desc: 'Stock physically in the China warehouse, at the Default Purchase Price (AUD). Net of units already in transit (Container/DHL/3PL Transit): those ship from China but stay in the China SOH until they are received, so they are subtracted here to avoid double-counting.' },
   { key: 'container', label: 'Container (Sea)', color: '#06b6d4', desc: 'Stock currently in sea freight containers en route to Australia (already netted out of China WH), at the Default Purchase Price (AUD).' },
   { key: 'dhl', label: 'DHL (Express)', color: '#f97316', desc: 'Stock being shipped via DHL express courier (5-7 business days), at the Default Purchase Price (AUD).' },
   { key: 'onProduction', label: 'On Production', color: '#a855f7', desc: 'Stock currently being manufactured in China, not yet shipped, at the Default Purchase Price (AUD).' },
   { key: 'pesadoKorea', label: 'Pesado Korea', color: '#ec4899', desc: 'Stock held at the Pesado Korea warehouse/partner, at the Default Purchase Price (AUD).' },
+  { key: 'usa3pl', label: '3PL USA', color: '#16a34a', desc: 'Stock in the US 3PL warehouse (Unleashed warehouse 3PLUSA), at the Default Purchase Price (AUD). Planned apart from Australia: not counted in the Australian cover or suggested quantity.' },
+  { key: 'usa3plTransit', label: '3PL Transit', color: '#84cc16', desc: 'Open purchase orders with status 3PL-USA on their way to the US 3PL (already netted out of China WH), at the Default Purchase Price (AUD).' },
 ] as const;
 
 // ─── Helpers ───────────────────────────────────────────────────────────────
@@ -109,6 +111,8 @@ export function StockValuationDialog({ open, onOpenChange, valuation, history }:
         dhl: selected!.dhl,
         onProduction: selected!.onProduction,
         pesadoKorea: selected!.pesadoKorea,
+        usa3pl: selected!.usa3pl,
+        usa3plTransit: selected!.usa3plTransit,
         totalInventory: selected!.totalInventory,
       } as StockValuationTotals
     : valuation;

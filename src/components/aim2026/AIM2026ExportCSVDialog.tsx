@@ -86,11 +86,13 @@ export function AIM2026ExportCSVDialog({
     push('abcClass', 'ABC', (v) => String(v ?? ''));
     push('sohMainWH', 'SOH Main', (v) => formatNum(Number(v ?? 0)));
     push('sohChina', 'SOH China', (v) => formatNum(Number(v ?? 0)));
+    push('sohUsa3pl', '3PL USA', (v) => formatNum(Number(v ?? 0)));
 
     if (filters.showInTransit) {
       push('container', 'Container', (v) => formatNum(Number(v ?? 0)));
       push('dhl', 'DHL', (v) => formatNum(Number(v ?? 0)));
       push('onProduction', 'On Prod.', (v) => formatNum(Number(v ?? 0)));
+      push('tplTransit', '3PL Transit', (v) => formatNum(Number(v ?? 0)));
     }
 
     if (filters.showAllocation) {
