@@ -24,7 +24,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { ChevronDown, ChevronRight, RefreshCw } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
-import { STORE_DATE_PRESETS, storeToday } from '@/lib/storeDate';
+import { STORE_DATE_PRESETS, storeToday, datesAsStoreRange, storeRangeAsDates } from '@/lib/storeDate';
 import { cn } from '@/lib/utils';
 
 const DDP_START = '2026-08-01'; // the markets opened here; nothing exists before
@@ -319,10 +319,22 @@ const T = {
   colNet: 'Charged − paid for this order. Blank until every expected leg is matched.',
 };
 
-export default function DDPMarketsTab() {
-  const [from, setFrom] = useState(ADS_START);
-  const [to, setTo] = useState(storeToday());
-  const [preset, setPreset] = useState('Since ads (22 Aug)');
+interface DDPMarketsTabProps {
+  /** The app-wide range (2-Dec-2026). The market view follows it and moves it;
+   * a service segment keeps opening on the day its rule started. */
+  dateRange?: { from?: Date; to?: Date };
+  setDateRange?: (r: { from: Date; to: Date }) => void;
+}
+
+// The preset whose window is exactly this one, if any.
+const presetOf = (r: { from: string; to: string }) =>
+  PRESETS.find((p) => { const x = p.range(); return x.from === r.from && x.to === r.to; })?.label ?? '';
+
+export default function DDPMarketsTab({ dateRange, setDateRange }: DDPMarketsTabProps = {}) {
+  const shared = setDateRange ? datesAsStoreRange(dateRange) : null;
+  const [from, setFrom] = useState(shared ? clampFrom(shared.from) : ADS_START);
+  const [to, setTo] = useState(shared ? shared.to : storeToday());
+  const [preset, setPreset] = useState(shared ? presetOf(shared) : 'Since ads (22 Aug)');
   const [data, setData] = useState<Payload | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -371,6 +383,26 @@ export default function DDPMarketsTab() {
     setTo(storeToday());
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [segment]);
+
+  // Market view: follow the app-wide range whenever it moves, and again when a
+  // segment is closed. A segment keeps its own window (the day its rule started).
+  const sharedFrom = shared?.from ?? null;
+  const sharedTo = shared?.to ?? null;
+  useEffect(() => {
+    if (segment || !sharedFrom || !sharedTo) return;
+    setFrom(clampFrom(sharedFrom));
+    setTo(sharedTo);
+    setPreset(presetOf({ from: sharedFrom, to: sharedTo }));
+  }, [sharedFrom, sharedTo, segment]);
+
+  // A window picked in the market view is the app's window, so every tab moves
+  // with it; picked inside a segment it stays here.
+  const pickRange = (r: { from: string; to: string }, label: string) => {
+    setPreset(label);
+    setFrom(clampFrom(r.from));
+    setTo(r.to);
+    if (!segment && setDateRange) setDateRange(storeRangeAsDates(r));
+  };
 
   // Bumped after a Refresh so the segment view refetches. Refresh used to
   // reload only the market payload, and the IC13 view - which fetches on its
@@ -471,20 +503,20 @@ export default function DDPMarketsTab() {
           {PRESETS.map((p) => (
             <Button
               key={p.label} size="sm" variant={preset === p.label ? 'default' : 'outline'} className="h-8 text-[13px]"
-              onClick={() => { const r = p.range(); setPreset(p.label); setFrom(clampFrom(r.from)); setTo(r.to); }}
+              onClick={() => pickRange(p.range(), p.label)}
             >
               {p.label}
             </Button>
           ))}
           <input
             type="date" value={from} min={DDP_START} max={to}
-            onChange={(e) => { setPreset(''); setFrom(clampFrom(e.target.value)); }}
+            onChange={(e) => pickRange({ from: e.target.value, to }, '')}
             className="h-8 rounded-md border bg-background px-2 text-[13px]"
             title={`Window start (store days). Nothing exists before ${DDP_START} — the markets opened then.`}
           />
           <input
             type="date" value={to} min={from} max={storeToday()}
-            onChange={(e) => { setPreset(''); setTo(e.target.value); }}
+            onChange={(e) => pickRange({ from: !segment && sharedFrom ? sharedFrom : from, to: e.target.value }, '')}
             className="h-8 rounded-md border bg-background px-2 text-[13px]"
             title="Window end (store days)."
           />

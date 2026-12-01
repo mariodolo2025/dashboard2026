@@ -110,6 +110,18 @@ export function storeRangeAsDates(r: { from: string; to: string }): { from: Date
   return { from: at(r.from), to: at(r.to) };
 }
 
+/**
+ * The reverse: the app-wide picker's local Dates as YYYY-MM-DD store days, so
+ * the tabs that work in store days follow the one range the whole app shares
+ * (Mario, 2-Dec-2026: "Last month" on the front page must carry into every tab).
+ * null while the picker has no complete range.
+ */
+export function datesAsStoreRange(r: { from?: Date; to?: Date } | undefined): { from: string; to: string } | null {
+  if (!r?.from || !r?.to) return null;
+  const f = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  return { from: f(r.from), to: f(r.to) };
+}
+
 export const STORE_DATE_PRESETS: {
   label: string;
   range: () => { from: string; to: string };

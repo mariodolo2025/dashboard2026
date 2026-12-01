@@ -210,7 +210,7 @@ function TrendTip({ active, payload, label }: { active?: boolean; payload?: Arra
   );
 }
 
-export default function EcommerceTab({ mode = 'tab' }: EcommerceTabProps) {
+export default function EcommerceTab({ mode = 'tab', dateRange, setDateRange }: EcommerceTabProps) {
   const report = mode === 'report';
   const [market, setMarket] = useState<Market>('all');
   // Trend grain, same control the B2C explorer has. Month alone made any range
@@ -220,11 +220,16 @@ export default function EcommerceTab({ mode = 'tab' }: EcommerceTabProps) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
-  // Self-contained date state — defaults to the fiscal year (matching the report
-  // and the concept), independent of the app-wide range the other tabs share.
+  // The tab follows the app-wide range (Mario, 2-Dec-2026: "Last month" on the
+  // front page must open here as last month) and moves it. The report keeps its
+  // own frozen fiscal year; so does the tab if it is opened without a range.
+  const shared = !report && !!(dateRange?.from && dateRange?.to && setDateRange);
   const [localRange, setLocalRange] = useState<DateRange>(() => (mode === 'report' ? frozenFY() : currentFY()));
-  const applyRange = setLocalRange;
-  const range = useMemo<DateRange>(() => (localRange.from && localRange.to ? localRange : currentFY()), [localRange]);
+  const applyRange = shared ? setDateRange : setLocalRange;
+  const range = useMemo<DateRange>(
+    () => (shared && dateRange ? dateRange : localRange.from && localRange.to ? localRange : currentFY()),
+    [shared, dateRange, localRange],
+  );
 
   const fetchData = useCallback(async () => {
     if (!range.from || !range.to) return;

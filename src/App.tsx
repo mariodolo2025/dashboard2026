@@ -15,6 +15,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { Calendar } from '@/components/ui/calendar';
 import { Tooltip as TooltipComponent, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import OverviewPulse from '@/components/overview/OverviewPulse';
 import { cn, downloadCSV, CSVColumn } from '@/lib/utils';
 import { signOut } from '@/lib/auth';
 import { supabase } from '@/lib/supabase';
@@ -43,7 +44,6 @@ const ModalFallback = () => (
     <Loader2 className="mr-2 h-4 w-4 animate-spin" /> Loading module…
   </div>
 );
-import { fetchDashboardData, recalcKPIsForDateRange } from '@/lib/aim2026/api';
 import type { SKURow } from '@/lib/aim2026/types';
 import { TrendIndicator } from '@/components/aim2026/TrendIndicator';
 import ModalDateRangePicker from '@/components/ModalDateRangePicker';
@@ -238,8 +238,6 @@ function App() {
   const [costsConfigTick, setCostsConfigTick] = useState(0);
 
   // Pesado critical stock (from AIM 2026)
-  const [pesadoCriticalStock, setPesadoCriticalStock] = useState<SKURow[]>([]);
-  const [pesadoCriticalLoading, setPesadoCriticalLoading] = useState(false);
 
   // Cost "Other" detail dialog (for grouped slices)
   const [costOtherDetail, setCostOtherDetail] = useState<{ title: string; items: { name: string; value: number }[] } | null>(null);
@@ -1135,71 +1133,9 @@ function App() {
     }
   }, [costsSource, computedCostsSnapshot]);
 
-  // Fetch Pesado critical stock from AIM 2026 (same data source as AIM 2026 modal)
-  const PESADO_CRITICAL_EXCLUDED_SKUS = ['FREE-PSD-CeramicSet', 'M10 Screw'];
-  useEffect(() => {
-    let cancelled = false;
-    setPesadoCriticalLoading(true);
-
-    const isPesado = (r: SKURow) => {
-      const pg = (r.productGroup || '').toLowerCase();
-      const prod = (r.product || '').toLowerCase();
-      return pg.includes('pesado') || prod.includes('pesado');
-    };
-
-    const applyFilters = (rows: SKURow[], assembledProductSKUs: string[], bomComponents: { component_sku: string }[]) => {
-      const componentSKUs = new Set(bomComponents.map((b) => b.component_sku));
-      return rows
-        .filter((r) => !assembledProductSKUs.includes(r.sku))
-        .filter((r) => !componentSKUs.has(r.sku))
-        .filter((r) => !PESADO_CRITICAL_EXCLUDED_SKUS.includes(r.sku))
-        .filter((r) => r.status === 'CRITICAL' && isPesado(r))
-        .sort((a, b) => b.projectedDemand - a.projectedDemand)
-        .slice(0, 10);
-    };
-
-    if (dateRange?.from && dateRange?.to) {
-      const from = dateRange.from;
-      const to = dateRange.to;
-      const rangeFrom = format(from, 'yyyy-MM-dd');
-      const rangeTo = format(to, 'yyyy-MM-dd');
-      const startDate = `${from.getFullYear()}-${String(from.getMonth() + 1).padStart(2, '0')}-01`;
-      const toMonthLast = new Date(to.getFullYear(), to.getMonth() + 1, 0);
-      const endDate = `${toMonthLast.getFullYear()}-${String(toMonthLast.getMonth() + 1).padStart(2, '0')}-${String(toMonthLast.getDate()).padStart(2, '0')}`;
-
-      const monthsDiff = (to.getFullYear() - from.getFullYear()) * 12 + (to.getMonth() - from.getMonth());
-      if (monthsDiff >= 11) {
-        fetchDashboardData()
-          .then((data) => {
-            if (cancelled) return;
-            setPesadoCriticalStock(applyFilters(data.rows, data.assembledProductSKUs ?? [], data.bomComponents ?? []));
-          })
-          .catch(() => { if (!cancelled) setPesadoCriticalStock([]); })
-          .finally(() => { if (!cancelled) setPesadoCriticalLoading(false); });
-      } else {
-        Promise.all([
-          fetchDashboardData(),
-          recalcKPIsForDateRange(startDate, endDate, rangeFrom, rangeTo, 'realDemand'),
-        ])
-          .then(([cacheData, recalcResult]) => {
-            if (cancelled) return;
-            setPesadoCriticalStock(applyFilters(recalcResult.rows, cacheData.assembledProductSKUs ?? [], cacheData.bomComponents ?? []));
-          })
-          .catch(() => { if (!cancelled) setPesadoCriticalStock([]); })
-          .finally(() => { if (!cancelled) setPesadoCriticalLoading(false); });
-      }
-    } else {
-      fetchDashboardData()
-        .then((data) => {
-          if (cancelled) return;
-          setPesadoCriticalStock(applyFilters(data.rows, data.assembledProductSKUs ?? [], data.bomComponents ?? []));
-        })
-        .catch(() => { if (!cancelled) setPesadoCriticalStock([]); })
-        .finally(() => { if (!cancelled) setPesadoCriticalLoading(false); });
-    }
-
-    return () => { cancelled = true; };
-  }, [dateRange?.from?.getTime(), dateRange?.to?.getTime()]);
+  // The Pesado critical-stock card left the front page on 1-Dec-2026 with its
+  // loader, which recomputed every AIM KPI (aim2026-calc-kpis-v2) on each visit.
+  // Stock risk now comes from the AIM cache inside OverviewPulse.
 
   // Generate warehouse options
   const warehouseOptions = useMemo(() => {
@@ -2766,424 +2702,16 @@ function App() {
           )}
           aria-busy={dataPending}
         >
-        {/* KPI Cards Row */}
-        <div className="flex gap-6 mb-6">
-          {/* Total Sales KPI */}
-          <Card className="flex-1">
-            <CardHeader>
-              <CardTitle>Total Sales (AUD)</CardTitle>
-              {dateRange?.from && dateRange?.to && (
-                <CardDescription>
-                  {format(dateRange.from, "MMM d, yyyy")} – {format(dateRange.to, "MMM d, yyyy")}
-                </CardDescription>
-              )}
-            </CardHeader>
-            <CardContent className="flex flex-col items-center justify-center text-center">
-              <div className="text-5xl font-bold tabular-nums">
-                ${totalSales.toLocaleString('en-AU', { minimumFractionDigits: 2 })}
-              </div>
-              {lastUpdated && (
-                <div className="text-xs text-muted-foreground mt-2">
-                  Last updated: {format(lastUpdated, 'MMM d, yyyy h:mm a')}
-                </div>
-              )}
-              {dataCoverageWarnings.length > 0 && (
-                <div className="mt-4 w-full rounded-md border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/30 p-3 text-left">
-                  <div className="flex items-start gap-2">
-                    <AlertTriangle className="h-4 w-4 text-amber-600 dark:text-amber-400 mt-0.5 flex-shrink-0" />
-                    <div className="text-xs space-y-1">
-                      <div className="font-semibold text-amber-900 dark:text-amber-200">
-                        Data incompleta para el rango seleccionado
-                      </div>
-                      <ul className="space-y-0.5 text-amber-800 dark:text-amber-300">
-                        {dataCoverageWarnings.map((w) => (
-                          <li key={w.source}>
-                            <span className="font-medium">{w.source}:</span>{' '}
-                            {!w.minDate || !w.maxDate
-                              ? 'sin datos en el sistema'
-                              : `datos disponibles ${format(w.minDate, 'MMM d, yyyy')} – ${format(w.maxDate, 'MMM d, yyyy')}`}
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  </div>
-                </div>
-              )}
-            </CardContent>
-          </Card>
-
-          {/* FY YTD by Channel */}
-          <Card className="flex-1">
-            <CardHeader className="flex flex-row items-center justify-between">
-              <CardTitle>FY YTD by Channel</CardTitle>
-              <Button onClick={exportChannelCSV} size="sm">
-                <Download className="h-4 w-4 mr-2" />
-                Download CSV
-              </Button>
-            </CardHeader>
-            <CardContent>
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Channel</TableHead>
-                    <TableHead className="text-right">Sales (AUD)</TableHead>
-                    <TableHead className="text-right">Share %</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {channelAnalysis.map((row) => (
-                    <TableRow
-                      key={row.channel}
-                      className="cursor-pointer hover:bg-muted/60 transition-colors"
-                      onClick={() => exportChannelOperationsCSV(row.channel)}
-                    >
-                      <TableCell className="font-medium">{row.channel}</TableCell>
-                      <TableCell className="text-right">
-                        ${row.sales.toLocaleString('en-AU', { minimumFractionDigits: 2 })}
-                      </TableCell>
-                      <TableCell className="text-right">
-                        {row.share.toFixed(1)}%
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </CardContent>
-          </Card>
-
-          {/* Shopify vs Meta Attribution */}
-          <Card className="flex-2">
-            <CardHeader className="flex flex-row items-center justify-between">
-              <CardTitle>Shopify vs Meta Attribution</CardTitle>
-              <CardDescription>
-                Attribution analysis for selected date range
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              {/* Top Section: Meta Ads and Date Range ROAS */}
-              <div className="grid grid-cols-2 gap-4 text-center mb-4 pb-4 border-b">
-                <div>
-                  <div className="text-sm text-muted-foreground mb-1">Total Meta Ads</div>
-                  <div className="text-lg font-semibold">
-                    ${(metaSpend.length > 0 ? metaSpend[0].spend : 0).toLocaleString('en-AU', { minimumFractionDigits: 2 })}
-                  </div>
-                </div>
-                <div>
-                  <div className="text-sm text-muted-foreground mb-1">Date Range ROAS</div>
-                  <div className="text-lg font-semibold">
-                    {dateRangeROAS !== null ? dateRangeROAS.toFixed(2) : 'N/A'}
-                  </div>
-                </div>
-              </div>
-              
-              {/* Bottom Section: Attribution Details */}
-              <div className="grid grid-cols-4 gap-4 text-center">
-                <div>
-                  <div className="text-sm text-muted-foreground mb-1">Shopify Sales</div>
-                  <div className="text-lg font-semibold">
-                    ${totalShopifySalesMemo.toLocaleString('en-AU', { minimumFractionDigits: 2 })}
-                  </div>
-                </div>
-                <div>
-                  <div className="text-sm text-muted-foreground mb-1">Meta Conversions</div>
-                  <div className="text-lg font-semibold">
-                    ${totalMetaConversions.toLocaleString('en-AU', { minimumFractionDigits: 2 })}
-                  </div>
-                </div>
-                <div>
-                  <div className="text-sm text-muted-foreground mb-1">Purchase ROAS</div>
-                  <div className="text-lg font-semibold">
-                    {purchaseROAS !== null ? purchaseROAS.toFixed(2) : 'N/A'}
-                  </div>
-                </div>
-                <div>
-                  <div className="text-sm text-muted-foreground mb-1">Ratio Meta / Shopify</div>
-                  <div className="text-lg font-semibold">
-                    {metaShopifyRatio !== null ? `${(metaShopifyRatio * 100).toFixed(1)}%` : 'N/A'}
-                  </div>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-        </div>
-
-        {/* ROAS + Cost distribution */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          <Card className="lg:col-span-1">
-            <CardHeader>
-              <CardTitle>Weekly ROAS</CardTitle>
-              <CardDescription>Shopify Net Sales / Meta Ads Spend</CardDescription>
-            </CardHeader>
-            <CardContent>
-              <div className="h-64">
-                <ResponsiveContainer width="100%" height="100%">
-                  <LineChart data={weeklyROAS}>
-                    <CartesianGrid strokeDasharray="3 3" />
-                    <XAxis dataKey="week" tickFormatter={(v) => format(parseISO(v), 'MMM dd')} />
-                    <YAxis />
-                    <Tooltip
-                      labelFormatter={(v) => `Week of ${format(parseISO(v), 'MMM dd, yyyy')}`}
-                      formatter={(value: any, name: string) => [
-                        value?.toFixed(2) || 'N/A',
-                        name === 'roas' ? 'Blended ROAS' : 'META Purchase ROAS',
-                      ]}
-                    />
-                    <Line type="monotone" dataKey="roas" stroke="#3b82f6" strokeWidth={2} connectNulls={false} />
-                    <Line type="monotone" dataKey="purchaseRoas" stroke="#16a34a" strokeWidth={2} connectNulls={false} />
-                    {blendedRoasTarget && blendedRoasTarget > 0 && (
-                      <ReferenceLine
-                        y={blendedRoasTarget}
-                        stroke="red"
-                        strokeDasharray="3 3"
-                        label={{ value: `Target: ${blendedRoasTarget.toFixed(2)}`, position: 'top' as const }}
-                      />
-                    )}
-                  </LineChart>
-                </ResponsiveContainer>
-              </div>
-            </CardContent>
-          </Card>
-          <Card className="lg:col-span-2">
-            <CardHeader>
-              <CardTitle>Cost distribution</CardTitle>
-              <CardDescription>
-                {costsSource === 'costs' && costsSnapshot
-                  ? 'Fixed and Variable costs from Costs tab. Hover for details, click Other to expand.'
-                  : 'Use Costs tab to see distribution'}
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                {costsSnapshot && costsSource === 'costs' ? (
-                  <>
-                    {(() => {
-                      const COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899', '#06b6d4', '#84cc16'];
-                      const buildChartData = (board: 'fixed' | 'variable') => {
-                        const items = costsSnapshot!.items
-                          .filter((i) => i.board === board)
-                          .map((i) => ({ name: i.name, value: i.b2cAmount + i.b2bAmount }))
-                          .filter((d) => d.value > 0)
-                          .sort((a, b) => b.value - a.value);
-                        if (items.length === 0) return { displayData: [] as { name: string; value: number; _otherItems?: { name: string; value: number }[] }[], otherItems: [] as { name: string; value: number }[] };
-                        const top6 = items.slice(0, 6);
-                        const rest = items.slice(6);
-                        const otherSum = rest.reduce((s, x) => s + x.value, 0);
-                        const displayData = top6.map((x) => ({ ...x, _otherItems: undefined as { name: string; value: number }[] | undefined }));
-                        if (otherSum > 0) {
-                          displayData.push({ name: 'Other', value: otherSum, _otherItems: rest });
-                        }
-                        return { displayData, otherItems: rest };
-                      };
-                      const fixed = buildChartData('fixed');
-                      const variable = buildChartData('variable');
-                      const renderBarChart = (
-                        data: { name: string; value: number; _otherItems?: { name: string; value: number }[] }[],
-                        title: string,
-                        colorOffset: number
-                      ) => {
-                        if (data.length === 0) return <div className="text-muted-foreground text-sm">No {title.toLowerCase()} in range</div>;
-                        const total = data.reduce((s, d) => s + d.value, 0);
-                        const dataWithPct = data.map((d) => ({ ...d, pct: total > 0 ? (d.value / total) * 100 : 0 }));
-                        const hasClickableOther = data.some((d) => d.name === 'Other' && d._otherItems?.length);
-                        return (
-                          <div className="h-64">
-                            <ResponsiveContainer width="100%" height="100%">
-                              <BarChart data={dataWithPct} layout="vertical" margin={{ left: 100, right: 60 }}>
-                                <CartesianGrid strokeDasharray="3 3" />
-                                <XAxis type="number" tickFormatter={(v) => `$${(v / 1000).toFixed(0)}k`} />
-                                <YAxis type="category" dataKey="name" width={95} tick={{ fontSize: 11 }} />
-                                <Tooltip
-                                  formatter={(v: number, _n: string, item: unknown) => {
-                                    const p = (item as { payload?: { name?: string; _otherItems?: unknown[] } })?.payload;
-                                    const label = p?.name === 'Other' && (p?._otherItems?.length ?? 0) > 0
-                                      ? `Other (${p._otherItems!.length} items) – click to expand`
-                                      : (p?.name ?? '');
-                                    return [`$${Number(v).toLocaleString('en-AU', { minimumFractionDigits: 2 })}`, label];
-                                  }}
-                                />
-                                <Bar
-                                  dataKey="value"
-                                  radius={[0, 4, 4, 0]}
-                                  onClick={(payload: { name: string; _otherItems?: { name: string; value: number }[] }) => {
-                                    if (payload?.name === 'Other' && payload?._otherItems?.length) {
-                                      setCostOtherDetail({ title: `${title} – Other`, items: payload._otherItems });
-                                    }
-                                  }}
-                                  style={{ cursor: hasClickableOther ? 'pointer' : 'default' }}
-                                >
-                                  {dataWithPct.map((d, i) => (
-                                    <Cell key={d.name} fill={COLORS[(colorOffset + i) % COLORS.length]} />
-                                  ))}
-                                  <LabelList dataKey="pct" position="right" formatter={(v: number) => `${v.toFixed(1)}%`} />
-                                </Bar>
-                              </BarChart>
-                            </ResponsiveContainer>
-                          </div>
-                        );
-                      };
-                      return (
-                        <>
-                          <div>
-                            <div className="text-sm font-medium mb-2">Fixed Costs</div>
-                            {renderBarChart(fixed.displayData, 'Fixed Costs', 0)}
-                          </div>
-                          <div>
-                            <div className="text-sm font-medium mb-2">Variable Costs</div>
-                            {renderBarChart(variable.displayData, 'Variable Costs', 2)}
-                          </div>
-                        </>
-                      );
-                    })()}
-                  </>
-                ) : (
-                  <div className="md:col-span-2 h-64 flex items-center justify-center text-muted-foreground text-sm">Select Costs source in By Channel</div>
-                )}
-              </div>
-            </CardContent>
-          </Card>
-        </div>
-
-        <Dialog open={!!costOtherDetail} onOpenChange={(o) => !o && setCostOtherDetail(null)}>
-          <DialogContent className="max-w-md">
-            <DialogHeader>
-              <DialogTitle>{costOtherDetail?.title ?? 'Other'}</DialogTitle>
-              <DialogDescription>Breakdown of grouped items</DialogDescription>
-            </DialogHeader>
-            {costOtherDetail && (
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Item</TableHead>
-                    <TableHead className="text-right">Amount (AUD)</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {costOtherDetail.items.map((item) => (
-                    <TableRow key={item.name}>
-                      <TableCell>{item.name}</TableCell>
-                      <TableCell className="text-right">${item.value.toLocaleString('en-AU', { minimumFractionDigits: 2 })}</TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            )}
-          </DialogContent>
-        </Dialog>
-
-        {/* Sales by Product Group */}
-        <Card>
-          <CardHeader>
-            <CardTitle>Sales by Product Group</CardTitle>
-            <CardDescription>Revenue by brand (Pesado, The Artisan Barista, Coffee Accessories, Tiamo, Others) – same as Brand modal</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <div className="h-72">
-              {(() => {
-                const chartData = brandAnalysis.filter((b) => b.totalSales > 0).map((b) => ({ name: b.brand, sales: b.totalSales }));
-                const total = chartData.reduce((s, x) => s + x.sales, 0);
-                const dataWithPct = chartData.map((d) => ({ ...d, pct: total > 0 ? (d.sales / total) * 100 : 0 }));
-                return dataWithPct.length > 0 ? (
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={dataWithPct} layout="vertical" margin={{ left: 80, right: 60 }}>
-                    <CartesianGrid strokeDasharray="3 3" />
-                    <XAxis type="number" tickFormatter={(v) => `$${(v / 1000).toFixed(0)}k`} />
-                    <YAxis type="category" dataKey="name" width={75} tick={{ fontSize: 11 }} />
-                    <Tooltip formatter={(v: number) => [`$${v.toLocaleString('en-AU', { minimumFractionDigits: 2 })}`, 'Sales']} />
-                    <Bar dataKey="sales" fill="#3b82f6" radius={[0, 4, 4, 0]}>
-                      <LabelList dataKey="pct" position="right" formatter={(v: number) => `${v.toFixed(1)}%`} />
-                    </Bar>
-                  </BarChart>
-                </ResponsiveContainer>
-              ) : (
-                <div className="h-full flex items-center justify-center text-muted-foreground">No sales data in range</div>
-              );
-              })()}
-            </div>
-          </CardContent>
-        </Card>
-
-        {/* Top 10 SKUs + Pesado critical stock */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          <Card>
-            <CardHeader>
-              <CardTitle>Top 10 SKUs by Revenue</CardTitle>
-              <CardDescription>Excluding misc products</CardDescription>
-            </CardHeader>
-            <CardContent>
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead className="w-8">#</TableHead>
-                    <TableHead>SKU</TableHead>
-                    <TableHead className="text-right">Revenue (AUD)</TableHead>
-                    <TableHead className="text-right">Units</TableHead>
-                    <TableHead className="text-right">Margin %</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {top10SKUsDashboard.map((row, i) => (
-                    <TableRow key={row.sku}>
-                      <TableCell className="font-medium">{i + 1}</TableCell>
-                      <TableCell className="font-medium">{row.sku}</TableCell>
-                      <TableCell className="text-right">${row.revenue.toLocaleString('en-AU', { minimumFractionDigits: 2 })}</TableCell>
-                      <TableCell className="text-right">{row.units.toLocaleString()}</TableCell>
-                      <TableCell className="text-right">{row.margin != null ? `${row.margin.toFixed(1)}%` : 'N/A'}</TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-              {top10SKUsDashboard.length === 0 && (
-                <div className="py-6 text-center text-muted-foreground text-sm">No SKU data in range</div>
-              )}
-            </CardContent>
-          </Card>
-          <Card>
-            <CardHeader>
-              <CardTitle>10 Pesado products – Critical stock</CardTitle>
-              <CardDescription>Stock, demand and days of coverage</CardDescription>
-            </CardHeader>
-            <CardContent>
-              {pesadoCriticalLoading ? (
-                <div className="py-6 flex items-center justify-center">
-                  <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-                </div>
-              ) : (
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>SKU</TableHead>
-                      <TableHead className="text-right">Stock</TableHead>
-                      <TableHead className="text-right">Demand</TableHead>
-                      <TableHead className="text-right">Trend</TableHead>
-                      <TableHead className="text-right">Days cover</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {pesadoCriticalStock.map((r) => (
-                      <TableRow key={r.sku}>
-                        <TableCell className="font-medium">{r.sku}</TableCell>
-                        <TableCell className="text-right tabular-nums">
-                          {r.sohMainWH}
-                          {r.sohChina > 0 && (
-                            <span className="ml-1 text-[10px] text-muted-foreground">+{r.sohChina} CN</span>
-                          )}
-                        </TableCell>
-                        <TableCell className="text-right">{r.projectedDemand.toFixed(1)}</TableCell>
-                        <TableCell className="text-right">
-                          <TrendIndicator direction={r.demandTrend} percent={r.demandTrendPercent} showPercent />
-                        </TableCell>
-                        <TableCell className="text-right text-red-600 font-medium">{r.daysOfCover}</TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              )}
-              {!pesadoCriticalLoading && pesadoCriticalStock.length === 0 && (
-                <div className="py-6 text-center text-muted-foreground text-sm">No Pesado products in critical stock</div>
-              )}
-            </CardContent>
-          </Card>
-        </div>
+        {/* Overview — alternative 11 "Pulse of the month" (Mario, 1-Dec-2026).
+            Replaces Total Sales, FY YTD by Channel, Shopify vs Meta Attribution,
+            Weekly ROAS, Cost distribution, Sales by Product Group, Top 10 SKUs and
+            Pesado critical stock. Audit and reasons: docs/PORTADA-2026-ALTERNATIVAS.md. */}
+        <OverviewPulse
+          dateRange={dateRange}
+          unleashed={filteredData.unleashed}
+          activeWarehouse={activeWarehouse}
+          onOpen={(tab) => setActiveModal(tab)}
+        />
 
         {/* By Channel modal */}
         <Dialog open={activeModal === 'channel'} onOpenChange={(o) => !o && setActiveModal(null)}>
@@ -4085,7 +3613,7 @@ function App() {
               </Button>
             </div>
             <div className="p-6">
-              <Suspense fallback={<ModalFallback />}><B2CSalesExplorer /></Suspense>
+              <Suspense fallback={<ModalFallback />}><B2CSalesExplorer dateRange={dateRange} setDateRange={setDateRange} /></Suspense>
             </div>
           </div>
         )}
@@ -4128,7 +3656,7 @@ function App() {
               <DialogDescription>Meta vs Google — medición propia (maqueta)</DialogDescription>
             </DialogHeader>
             <div className="mt-4">
-              <Suspense fallback={<ModalFallback />}><AdvertisingTab /></Suspense>
+              <Suspense fallback={<ModalFallback />}><AdvertisingTab dateRange={dateRange} setDateRange={setDateRange} /></Suspense>
             </div>
           </DialogContent>
         </Dialog>
@@ -4141,7 +3669,7 @@ function App() {
               <DialogDescription>Checkout vs real landed cost for the DDP European markets</DialogDescription>
             </DialogHeader>
             <div className="mt-1">
-              <Suspense fallback={<ModalFallback />}><DDPMarketsTab /></Suspense>
+              <Suspense fallback={<ModalFallback />}><DDPMarketsTab dateRange={dateRange} setDateRange={setDateRange} /></Suspense>
             </div>
           </DialogContent>
         </Dialog>

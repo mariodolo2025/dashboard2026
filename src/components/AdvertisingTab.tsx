@@ -37,7 +37,7 @@ import {
 } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
 import { supabase } from '@/lib/supabase';
-import { STORE_DATE_PRESETS, storeToday, storeDay, shiftDays, ymd } from '@/lib/storeDate';
+import { STORE_DATE_PRESETS, storeToday, storeDay, shiftDays, ymd, datesAsStoreRange, storeRangeAsDates } from '@/lib/storeDate';
 import GoogleSpendForm from '@/components/advertising/GoogleSpendForm';
 import GoogleCsvUpload from '@/components/advertising/GoogleCsvUpload';
 import UnitEconomicsForm from '@/components/advertising/UnitEconomicsForm';
@@ -2189,9 +2189,19 @@ const DEFAULT = PRESETS.find((p) => p.label === '30 days')!.range();
 
 type WindowResult = { data: AdvertisingDashboard | null; error: string | null };
 
-export default function AdvertisingTab() {
+interface AdvertisingTabProps {
+  /** The app-wide range (2-Dec-2026). When given, this tab reads and moves it. */
+  dateRange?: { from?: Date; to?: Date };
+  setDateRange?: (r: { from: Date; to: Date }) => void;
+}
+
+export default function AdvertisingTab({ dateRange, setDateRange }: AdvertisingTabProps = {}) {
   const [workspace, setWorkspace] = useState<Workspace>('overview');
-  const [range, setRange] = useState<{ from: string; to: string }>(DEFAULT);
+  const [localRange, setLocalRange] = useState<{ from: string; to: string }>(DEFAULT);
+  const shared = setDateRange ? datesAsStoreRange(dateRange) : null;
+  const range = shared ?? localRange;
+  const setRange = (r: { from: string; to: string }) =>
+    shared && setDateRange ? setDateRange(storeRangeAsDates(r)) : setLocalRange(r);
   const [data, setData] = useState<AdvertisingDashboard | null>(null);
   const [prev, setPrev] = useState<AdvertisingDashboard | null>(null);
   const [loading, setLoading] = useState(true);
